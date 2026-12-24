@@ -55,6 +55,9 @@ td{padding:5px 8px;border-bottom:1px solid var(--line)}
 .btn.gift{animation:glow 1.2s ease-in-out infinite alternate}
 @keyframes glow{to{box-shadow:0 0 14px #6dff8a}}
 @media (prefers-reduced-motion:reduce){.btn.gift{animation:none}}
+.code{font-family:var(--display);font-size:20px;text-align:center;text-transform:uppercase;letter-spacing:8px;padding:12px;background:var(--panel);color:var(--ink);border:2px solid var(--line);width:100%;user-select:text;-webkit-user-select:text}
+.roomcode{font-family:var(--display);font-size:34px;letter-spacing:8px;color:var(--amber);margin:4px auto;user-select:text;-webkit-user-select:text}
+#bosscall{position:absolute;left:0;right:0;top:35%;z-index:2;pointer-events:none;text-align:center;font-family:var(--display);font-size:16px;color:var(--red);text-shadow:0 0 6px #000,0 2px 0 #000}
 /* game screen */
 #game{height:100%;width:100%;display:grid;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;--pad:140px}
 #hud{grid-area:hud;display:flex;justify-content:center;flex-wrap:wrap;gap:4px 12px;font-family:var(--display);font-size:10px;padding:4px;align-content:center}
@@ -140,7 +143,7 @@ td{padding:5px 8px;border-bottom:1px solid var(--line)}
 <div id="game" hidden>
 <div class="ctl" id="c1"><div class="pad" id="pad1" data-dir="-1" aria-label="Player 2 steering"><i class="u">▲</i><i class="d">▼</i><i class="lf">◀</i><i class="r">▶</i><i class="c"></i><span class="base"><span class="knob"></span></span></div><div class="acts"><button type="button" class="act sp" id="sp1" aria-label="Player 2 laser">LASER<span id="l1">1</span></button><button type="button" class="act fire" id="fire1" aria-label="Player 2 fire">FIRE</button></div></div>
 <div id="hud"><div><b>LEVEL</b><span id="h-stage"></span></div><div><b>LIVES</b><span id="h-lives"></span></div><div><b>ENEMY</b><span id="h-enemy"></span></div><div><b>SCORE</b><span id="h-score"></span></div><div><b>TIME</b><span id="h-time"></span></div></div>
-<div id="stage"><canvas id="field" width="416" height="416" aria-label="Battlefield"></canvas><div id="overlay" hidden></div></div>
+<div id="stage"><canvas id="field" width="416" height="416" aria-label="Battlefield"></canvas><div id="overlay" hidden></div><div id="bosscall" hidden></div></div>
 <div class="ctl" id="c0"><div class="pad" id="pad0" data-dir="-1" aria-label="Player 1 steering"><i class="u">▲</i><i class="d">▼</i><i class="lf">◀</i><i class="r">▶</i><i class="c"></i><span class="base"><span class="knob"></span></span></div><button type="button" id="pause" aria-label="Pause">II</button><div class="acts"><button type="button" class="act sp" id="sp0" aria-label="Player 1 laser">LASER<span id="l0">1</span></button><button type="button" class="act fire" id="fire0" aria-label="Player 1 fire">FIRE</button></div></div>
 </div>
 <script>
@@ -289,7 +292,7 @@ function repair(t){
    for(var j=0;j<2;j++)for(var k=0;k<2;k++){var idx=(py+j)*N+px+k;if(t[idx]===S||t[idx]===W)t[idx]=E;}}
  }
 }
-G.Levels={N:N,WORLDS:WORLDS,styleFor:styleFor,build:build,connected:connected,RING:RING,SPAWNS:SPAWNS,PSTART:PSTART,rng:rng,
+G.Levels={N:N,WORLDS:WORLDS,styleFor:styleFor,build:build,connected:connected,RING:RING,SPAWNS:SPAWNS,PSTART:PSTART,rng:rng,repair:repair,
  count:300,STYLE_NAMES:{open:'Open field',brick:'Brick yard',corridor:'Corridors',maze:'Maze',steel:'Steel fortress',water:'Waterways',forest:'Forest',ice:'Ice sheet',mixed:'Mixed ground',boss:'BOSS BATTLE'}};
 })(typeof window!=='undefined'?window:globalThis);
 </script>
@@ -330,13 +333,15 @@ function tune(base,r){
  return d;
 }
 function create(o){
- var diff=tune(DIFF[o.diff||'normal'],ramp(o.mode,o.stage||1));
+ var diff=tune(DIFF[o.arena?'hard':o.diff||'normal'],o.arena?1:ramp(o.mode,o.stage||1));
+ if(o.arena)diff.grace+=20;
  var g={mode:o.mode||'campaign',diffKey:o.diff||'normal',diff:diff,stage:o.stage||1,time:0,tanks:[],bullets:[],players:[],events:[],
   power:null,freeze:0,shovel:0,state:'play',endT:0,kills:{},killCount:0,score:0,nextLife:20000,baseAlive:true,cheat:!!o.cheat,
   blasts:[],beams:[],strikes:[],zaps:[],revived:false,spawned:0,spawnT:.5,spawnPoint:1,wave:1,flowT:0,flows:null,boss:null,brickDirty:[],mapDirty:true,bag:[],rareBag:[]};
  g.rand=L.rng((o.seed!==undefined?o.seed:g.stage*97+Object.keys(DIFF).indexOf(g.diffKey))+1);
  g.world=Math.floor((g.stage-1)/30);g.deaths=0;
  loadMap(g,g.stage);
+ g.arena=!!o.arena;if(g.arena)fortify(g);
  var n=o.players||1;
  for(var i=0;i<n;i++){
   var c=o.carry&&o.carry[i];
@@ -362,6 +367,19 @@ function loadMap(g,stage){
  for(var y=0;y<N;y++)for(var x=0;x<N;x++)if(g.terr[y*N+x]===1)for(var j=0;j<2;j++)for(var i=0;i<2;i++)g.brick[(y*2+j)*52+x*2+i]=1;
  g.mapDirty=true;
 }
+/* online arena: much more brick and steel */
+function fortify(g){
+ var keep={'0,0':1,'6,0':1,'12,0':1,'0,1':1,'6,1':1,'12,1':1,'4,12':1,'8,12':1,'4,11':1,'8,11':1,'5,11':1,'6,11':1,'7,11':1,'5,12':1,'6,12':1,'7,12':1};
+ for(var y=1;y<13;y++)for(var x=0;x<13;x++){
+  if(keep[x+','+y])continue;
+  var c=[y*2*N+x*2,y*2*N+x*2+1,(y*2+1)*N+x*2,(y*2+1)*N+x*2+1];
+  if(c.some(function(i){return g.terr[i];}))continue;
+  var r=g.rand();if(r<.5){var v=r<.14?2:1;c.forEach(function(i){g.terr[i]=v;});}
+ }
+ L.repair(g.terr);
+ for(y=0;y<N;y++)for(x=0;x<N;x++)for(var j=0;j<2;j++)for(var i=0;i<2;i++)g.brick[(y*2+j)*52+x*2+i]=g.terr[y*N+x]===1?1:0;
+ g.mapDirty=true;
+}
 function mixFor(g){
  var s=g.stage,d=Object.keys(DIFF).indexOf(g.diffKey),w=g.world;
  /* one new enemy type at a time */
@@ -385,6 +403,17 @@ function waveQueue(g,wave){
  var m={basic:Math.max(1,10-wave),fast:2+wave*.4,armor:wave*.6,shooter:wave*.5,smart:Math.max(0,wave-1)*.6,heavy:Math.max(0,wave-3)*.5};
  for(var i=0;i<n;i++)q.push({type:pick(g,m),carrier:i%Math.max(5,Math.round(24/g.diff.carriers))===3});
  return q;
+}
+/* online arena: every 5th wave a captain arrives with a few guards */
+function bossWave(g){
+ var n=g.wave/5-1;
+ g.world=n%10;g.isBoss=true;g.stage=g.world*30+10;g.queue=g.queue.slice(0,6);
+ /* clear a landing place and turn steel near the top into brick so the captain can move */
+ for(var y=0;y<8;y++)for(var x=0;x<N;x++){var i=y*N+x,land=x>=10&&x<=15&&y<6;
+  if(land)g.terr[i]=0;else if(g.terr[i]===2)g.terr[i]=1;
+  for(var b=0;b<2;b++)for(var a=0;a<2;a++){var k=(y*2+b)*52+x*2+a;if(land)g.brick[k]=0;else if(g.terr[i]===1&&!g.brick[k])g.brick[k]=1;}}
+ g.tanks=g.tanks.filter(function(t){return t.team==='p'||!overlap(t.x,t.y,t.w,t.w,80,0,48,48);});
+ g.mapDirty=true;spawnBoss(g);g.events.push({t:'phase'});
 }
 function mkTank(x,y,team){return {x:x,y:y,dir:team==='p'?0:2,w:16,team:team,moving:false,cool:0,slide:0,spawnT:0,shield:0,flash:0,anim:0,stun:0,dead:false};}
 function spawnPlayer(g,p){
@@ -857,7 +886,7 @@ function update(g,dt){
  if(g.state==='play'){
   if(g.players.every(function(p){return p.out;}))lose(g,'No tanks left');
   else if(!g.queue.length&&!g.tanks.some(function(t){return t.team==='e';})){
-   if(g.mode==='endless'){g.wave++;g.queue=waveQueue(g,g.wave);g.total=g.queue.length;g.spawnT=3;if(g.shovel<=0&&g.baseAlive)setRing(g,1);addScore(g,1000);g.events.push({t:'wave'});}
+   if(g.mode==='endless'){g.wave++;g.boss=null;g.isBoss=false;g.queue=waveQueue(g,g.wave);if(g.arena&&g.wave%5===0)bossWave(g);g.total=g.queue.length;g.spawnT=3;if(g.shovel<=0&&g.baseAlive)setRing(g,1);addScore(g,1000);g.events.push({t:'wave'});}
    else{g.state='clearing';g.endT=2.5;g.timeBonus=Math.floor(g.timeLeft)*10;addScore(g,g.timeBonus);g.events.push({t:'victory'});}
   }
  }
@@ -1410,6 +1439,54 @@ G.War={NAME:NAME,STORY:STORY,taunt:taunt,portrait:portrait,ensure:ensure,refill:
 })(window);
 </script>
 <script>
+/* Online play between two phones. The free PeerJS service only introduces them; game data goes directly (or via its relay). */
+(function(G){
+"use strict";
+var LIB='https://unpkg.com/peerjs@1.5.3/dist/peerjs.min.js',PREFIX='steelroost-v1-',ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function load(done){
+ if(G.Peer)return done(null);
+ var s=document.createElement('script');s.src=LIB;s.onload=function(){done(G.Peer?null:'x');};s.onerror=function(){s.remove();done('x');};document.head.appendChild(s);
+}
+/* role 'host' makes a room code, role 'join' uses the friend's code. */
+function start(role,code,on){
+ var peer=null,conn=null,closed=false,timer=null,api={role:role,code:code};
+ function fail(msg){if(closed)return;api.close();on.error(msg);}
+ function wire(c){
+  conn=c;
+  c.on('open',function(){clearTimeout(timer);if(!closed)on.open();});
+  c.on('data',function(d){if(!closed)on.data(d);});
+  c.on('close',function(){fail('Your friend left the match.');});
+  c.on('error',function(){fail('The connection broke.');});
+ }
+ api.send=function(d){if(conn&&conn.open&&!(conn.dataChannel&&conn.dataChannel.bufferedAmount>131072&&d.k==='s'&&!d.map))conn.send(d);};
+ api.wake=function(){if(peer&&peer.disconnected&&!peer.destroyed&&!closed)peer.reconnect();};
+ api.close=function(){closed=true;clearTimeout(timer);try{if(conn)conn.close();}catch(e){}try{if(peer)peer.destroy();}catch(e){}};
+ load(function(err){
+  if(closed)return;
+  if(err)return fail('Online play needs internet. Check it and try again.');
+  if(role==='host'){
+   api.code='';for(var i=0;i<4;i++)api.code+=ABC[Math.floor(Math.random()*ABC.length)];
+   peer=new G.Peer(PREFIX+api.code);
+   peer.on('open',function(){on.code(api.code);});
+   peer.on('connection',function(c){if(conn&&conn.open){c.on('open',function(){c.close();});return;}wire(c);});
+  } else {
+   peer=new G.Peer();
+   peer.on('open',function(){wire(peer.connect(PREFIX+code,{serialization:'json',reliable:true}));});
+   timer=setTimeout(function(){fail('Could not connect. Check the code. If it is right, try the same Wi-Fi.');},20000);
+  }
+  peer.on('disconnected',function(){setTimeout(api.wake,1000);});
+  peer.on('error',function(e){
+   var t=e&&e.type;
+   if(t==='peer-unavailable')fail('No game with that code. Ask your friend to check it.');
+   else if(!(conn&&conn.open))fail('Could not reach the online service. Try again.');
+  });
+ });
+ return api;
+}
+G.Net={start:start};
+})(window);
+</script>
+<script>
 /* Screens, touch controls, layout, saving and the game loop. */
 (function(G){
 "use strict";
@@ -1481,11 +1558,12 @@ function panel(name,title){
 }
 function diffName(){return E.DIFF[save.diff].name;}
 function mainMenu(){
- stopGame();var m=panel('main');
+ netLeave();stopGame();var m=panel('main');
  War.roll(save);War.refill(save);S.music('menu');
  m.appendChild(energyBar());m.appendChild(logo());m.appendChild(War.portrait(340,150));m.appendChild(el('p','tag',War.NAME+' is waiting. Defend the owl.'));
  var box=el('div','stack');m.appendChild(box);
  box.appendChild(btn('Play · level '+topOpen(),function(){levelMap('campaign');},'primary','m-play'));
+ box.appendChild(btn('Online with a friend',function(){onlineMenu();},'primary','m-online'));
  var c=btn(save.run?'Continue · level '+stageLabel(save.run.stage):'Continue',continueRun,'','m-continue');c.disabled=!save.run;box.appendChild(c);
  box.appendChild(btn('Select World',worldMenu,'','m-world'));
  box.appendChild(btn('Difficulty · '+diffName(),diffMenu,'','m-diff'));
@@ -1602,7 +1680,7 @@ function modeMenu(){
   ['endless','Endless Survival','Waves keep coming until you fall',function(){startRun('endless',1+Math.floor(Math.random()*9));}],
   ['rush','Boss Rush',save.cleared[10]?'Ten bosses in a row':'Locked. Clear level 10 first',function(){if(save.cleared[10])startRun('rush',10);}],
   ['time','Time Attack','Clear levels before the clock runs out',function(){levelMap('time');}],
-  ['coop','2-Player Co-op','Two players on one screen',function(){levelMap('coop');}]].forEach(function(d){
+  ['coop','Same-phone 2-Player','Two players on one screen',function(){levelMap('coop');}]].filter(function(d){return d[0]!=='coop'||G.SAME_SCREEN;}).forEach(function(d){
    var b=btn(d[1],d[3],'','g-'+d[0]);b.appendChild(el('small','',d[2]));if(d[0]==='rush')b.disabled=!save.cleared[10];box.appendChild(b);});
  m.appendChild(btn('Back',mainMenu,'back'));
 }
@@ -1630,7 +1708,7 @@ function settingsMenu(fromGame){
 }
 function scoresMenu(mode){
  var m=panel('scores','High Scores'),tabs=el('div','tabs');m.appendChild(tabs);
- Object.keys(MODE_NAMES).forEach(function(k){tabs.appendChild(btn(MODE_NAMES[k],function(){scoresMenu(k);},k===mode?'primary':'','h-'+k));});
+ Object.keys(MODE_NAMES).filter(function(k){return k!=='coop'||G.SAME_SCREEN;}).forEach(function(k){tabs.appendChild(btn(MODE_NAMES[k],function(){scoresMenu(k);},k===mode?'primary':'','h-'+k));});
  var list=save.scores[mode]||[];
  if(!list.length)m.appendChild(el('p','tag','No '+MODE_NAMES[mode]+' scores yet. Finish a game to set one.'));
  else{var t=el('table');list.forEach(function(s,i){var tr=el('tr');[String(i+1),String(s.score),E.DIFF[s.diff].name,mode==='rush'?'Boss '+s.info:mode==='endless'?'Wave '+s.info:'Level '+stageLabel(s.info)].forEach(function(v){tr.appendChild(el('td','',v));});t.appendChild(tr);});m.appendChild(t);}
@@ -1746,6 +1824,7 @@ function restart(){
 }
 function pauseMenu(){
  if(!game||game.state==='over'||game.state==='clear'||screen!=='game')return;
+ if(net){netPause();return;}
  paused=true;releaseAll();S.motor(0);S.music(null);
  var o=$('overlay');o.textContent='';o.hidden=false;o.className='';
  o.appendChild(el('h2','','Paused'));
@@ -1754,6 +1833,135 @@ function pauseMenu(){
 }
 function resume(){S.init();paused=false;$('overlay').hidden=true;acc=0;S.music(game.isBoss?'boss':'stage');}
 function stopGame(){game=null;paused=false;releaseAll();S.motor(0);S.music(null);$('game').hidden=true;document.body.classList.remove('playing');}
+/* ---------- online 2-player: the host's phone runs the game, the friend's phone shows it ---------- */
+var net=null,TANKF=['nid','x','y','dir','w','team','type','hp','maxhp','shield','flash','spawnT','anim','moving','cool','carrier','stun','boss','kind','phases','phase','invuln','name'];
+function netLeave(){if(net){net.link.close();net=null;}var c=$('bosscall');if(c)c.hidden=true;}
+function inviteURL(code){return location.href.split(/[?#]/)[0]+'?room='+code;}
+function onlineMenu(msg){
+ netLeave();stopGame();var m=panel('online','Online 2-Player');S.music('menu');
+ m.appendChild(el('p','tag','Play on two phones. Endless enemies, a boss every 5 waves, walls of brick and steel. Protect the owl together.'));
+ if(typeof msg==='string')m.appendChild(el('p','taunt',msg));
+ var box=el('div','stack');m.appendChild(box);
+ box.appendChild(btn('Invite a friend',hostRoom,'primary','n-host'));
+ var inp=el('input','code');inp.id='n-code';inp.maxLength=4;inp.placeholder='CODE';inp.autocapitalize='characters';inp.autocomplete='off';inp.spellcheck=false;inp.setAttribute('aria-label','Room code');box.appendChild(inp);
+ box.appendChild(btn('Join a friend',function(){var c=inp.value.trim().toUpperCase();if(c.length===4)joinRoom(c);else onlineMenu('Type the 4-letter code first.');},'','n-join'));
+ m.appendChild(el('p','tag','Both phones need internet. Same Wi-Fi works best.'));
+ m.appendChild(btn('Back',mainMenu,'back'));
+}
+function waiting(title,text){
+ var m=panel('lobby',title);var p=el('p','',text);m.appendChild(p);var box=el('div','stack');m.appendChild(box);
+ m.appendChild(btn('Cancel',function(){onlineMenu();},'back','n-cancel'));return {p:p,box:box};
+}
+function link(role,code,on){
+ var me={role:role,remote:{dir:-1,fire:false,special:false},tap:false,last:Date.now(),sent:0,mapChanged:true,events:[],ids:1,tanks:{},blasts:{},over:false};
+ on.error=function(msg){if(net===me)onlineMenu(msg);};
+ on.data=function(d){if(net!==me||!d)return;me.last=Date.now();onData(d);};
+ net=me;me.link=G.Net.start(role,code,on);return me;
+}
+function hostRoom(){
+ S.init();var w=waiting('Your room','Connecting…');
+ link('host',null,{
+  code:function(code){
+   w.p.textContent='Send the invite to your friend, then come back and keep this screen open.';
+   var c=el('p','roomcode',code);c.id='n-room';w.box.appendChild(c);
+   w.box.appendChild(btn('Invite a friend',function(){var t='Play Steel Roost with me! Tap to join: '+inviteURL(code);
+    if(navigator.share)navigator.share({text:t}).catch(function(){});else if(navigator.clipboard)navigator.clipboard.writeText(t).then(function(){w.p.textContent='Invite copied. Paste it to your friend.';});},'primary','n-share'));
+  },
+  open:function(){hostMatch();}});
+}
+function joinRoom(code){
+ S.init();waiting('Joining','Looking for room '+code+'…');
+ var me=link('join',code,{open:function(){me.last=Date.now();}});
+}
+function showArena(){
+ paused=false;screen='game';$('menu').hidden=true;$('game').hidden=false;document.body.classList.add('playing');
+ releaseAll();hudCache='';acc=0;$('overlay').hidden=true;layout();S.music('stage');S.play('start');
+}
+function hostMatch(){
+ var seed=Math.floor(Math.random()*1e6),stage=1+Math.floor(Math.random()*9);
+ run={mode:'online',stage:stage,diff:'hard'};
+ game=E.create({mode:'endless',arena:true,stage:stage,players:2,seed:seed});
+ net.mapChanged=true;net.events=[];net.over=false;net.remote={dir:-1,fire:false,special:false};
+ net.link.send({k:'start',stage:stage,seed:seed});showArena();
+}
+function onData(d){
+ if(net.role==='host'){
+  if(d.k==='i'){net.remote={dir:d.d,fire:!!d.f,special:!!d.s};if(d.ft)net.tap=true;}
+  return;
+ }
+ if(d.k==='start'){
+  run={mode:'online',stage:d.stage,diff:'hard'};game=E.create({mode:'endless',arena:true,stage:d.stage,players:2,seed:d.seed});
+  game.tanks=[];net.tanks={};net.blasts={};net.over=false;showArena();
+ } else if(d.k==='s'&&game)applySnapshot(d);
+}
+function snapshot(){
+ var g=game,n=net;
+ function id(o){return o.nid||(o.nid=n.ids++);}
+ var d={k:'s',time:g.time,wave:g.wave,score:g.score,left:g.queue.length,state:g.state,why:g.why,freeze:g.freeze,base:g.baseAlive,power:g.power,
+  tanks:g.tanks.map(function(t){id(t);var o={};TANKF.forEach(function(f){o[f]=t[f];});o.p=t.player?t.player.id:-1;return o;}),
+  players:g.players.map(function(p){return [p.lives,p.stars,p.armor,p.lasers,p.drone||0,p.out?1:0];}),
+  bullets:g.bullets.map(function(b){return {x:b.x,y:b.y,dir:b.dir,team:b.team,vx:b.vx,vy:b.vy,homing:b.homing,shell:b.shell};}),
+  blasts:g.blasts.map(function(b){return {nid:id(b),x:b.x,y:b.y,big:b.big,t:b.t,dur:b.dur,score:b.score};}),
+  beams:g.beams.map(function(b){return {x:b.x,y:b.y,w:b.w,h:b.h,t:b.t,warn:b.warn,team:b.team};}),strikes:g.strikes,zaps:g.zaps,ev:n.events};
+ if(n.mapChanged){var br='';for(var i=0;i<g.brick.length;i++)br+=g.brick[i]?'1':'0';d.map={t:Array.prototype.join.call(g.terr,''),b:br};n.mapChanged=false;}
+ n.events=[];return d;
+}
+function applySnapshot(d){
+ var g=game,i;
+ if(d.map){for(i=0;i<g.terr.length;i++)g.terr[i]=+d.map.t[i];for(i=0;i<g.brick.length;i++)g.brick[i]=+d.map.b[i];g.mapDirty=true;}
+ g.time=d.time;g.wave=d.wave;g.score=d.score;g.queue={length:d.left};g.state=d.state;g.why=d.why;g.freeze=d.freeze;g.baseAlive=d.base;g.power=d.power;
+ g.players.forEach(function(p,j){var a=d.players[j];p.lives=a[0];p.stars=a[1];p.armor=a[2];p.lasers=a[3];p.drone=a[4];p.out=!!a[5];p.tank=null;});
+ /* keep the same objects between updates so dust and sparks are not repeated */
+ function merge(list,store){var next={},out=list.map(function(s){var o=store[s.nid]||{};Object.keys(s).forEach(function(k){o[k]=s[k];});next[s.nid]=o;return o;});return [out,next];}
+ var t=merge(d.tanks,net.tanks);g.tanks=t[0];net.tanks=t[1];
+ g.tanks.forEach(function(o){if(o.p>=0){o.player=g.players[o.p];o.player.tank=o;}});
+ var b=merge(d.blasts,net.blasts);g.blasts=b[0];net.blasts=b[1];
+ g.boss=g.tanks.filter(function(o){return o.boss;})[0]||null;
+ g.bullets=d.bullets;g.beams=d.beams;g.strikes=d.strikes;g.zaps=d.zaps;
+ (d.ev||[]).forEach(function(n){S.play(n);if(n==='die')buzz(120);});
+ if(d.state==='over'&&!net.over)finishNet();
+}
+function netFrame(dt){
+ var g=game,n=net,now=Date.now();
+ if(!n.over){S.music(g.boss?'boss':'stage');
+  var bn=g.boss?g.boss.name:'';if(bn!==n.bossName){n.bossName=bn;var c=$('bosscall');c.textContent=bn?'BOSS: '+bn:'';c.hidden=!bn;if(bn)setTimeout(function(){c.hidden=true;},3000);}}
+ if(n.role==='host'){
+  if(!n.over){
+   acc+=dt;
+   while(acc>=1/60){acc-=1/60;readInput();E.update(g,1/60);
+    if(g.brickDirty.length||g.mapDirty)n.mapChanged=true;
+    for(var i=0;i<g.events.length;i++){var ev=g.events[i];S.play(ev.t);n.events.push(ev.t);if(ev.t==='die')buzz(120);}
+    g.events.length=0;
+    /* the renderer reads map changes, so draw before the next step changes them again */
+    renderer.draw(g);
+    if(g.state==='over'){finishNet();break;}
+   }
+   if(now-n.sent>=33){n.sent=now;n.link.send(snapshot());}
+  }
+ } else {
+  readInput();var p=pads[0];
+  var msg={k:'i',d:n.input.dir,f:n.input.fire,s:n.input.special,ft:n.input.tap};
+  var key=msg.d+'|'+msg.f+'|'+msg.s+'|'+msg.ft;
+  if(key!==n.key||now-n.sent>=200){n.key=key;n.sent=now;n.link.send(msg);}
+  if(!n.over){g.time+=dt;S.motor(g.players[1].tank&&n.input.dir>=0?2:1);}
+ }
+ if(!n.over&&$('overlay').hidden&&now-n.last>4000){$('h-time').textContent='weak…';hudCache='';}
+ if(now-n.last>30000)onlineMenu('Lost the connection to your friend.');
+}
+function finishNet(){
+ var g=game,n=net;n.over=true;S.motor(0);S.music(null);releaseAll();
+ if(n.role==='host')n.link.send(snapshot());
+ var coins=Math.min(200,g.wave*8);save.coins+=coins;persist();
+ var o=$('overlay');o.textContent='';o.hidden=false;o.className='';
+ o.appendChild(el('h2','over','Game over'));o.appendChild(el('p','',g.why+' · Wave '+g.wave+' · Score '+g.score));o.appendChild(el('p','reward','+'+coins+' coins'));
+ if(n.role==='host')o.appendChild(btn('Play again',hostMatch,'primary','n-again'));else o.appendChild(el('p','tag','Waiting for your friend to start again…'));
+ o.appendChild(btn('Leave',function(){onlineMenu();},'','n-leave'));
+}
+function netPause(){
+ var o=$('overlay');o.textContent='';o.hidden=false;o.className='net';
+ o.appendChild(el('h2','','Online match'));o.appendChild(el('p','tag','The battle does not stop.'));
+ o.appendChild(btn('Back to battle',function(){o.hidden=true;},'primary','b-resume'));o.appendChild(btn('Leave match',function(){onlineMenu();},'','b-quit'));
+}
 /* ---------- input ---------- */
 function releaseAll(){pads.forEach(function(p){p.dir=-1;p.fire=false;p.special=false;p.tap=false;});keys={};releaseFns.forEach(function(f){f();});}
 function buzz(ms){if(save.settings.vibrate&&navigator.vibrate)try{navigator.vibrate(ms);}catch(e){}}
@@ -1795,8 +2003,9 @@ var KEYMAP=[{KeyW:0,KeyD:1,KeyS:2,KeyA:3},{ArrowUp:0,ArrowRight:1,ArrowDown:2,Ar
 var held=[[],[]];
 function readInput(){
  if(!game)return;
- var solo=game.players.length===1;
- game.players.forEach(function(p,i){
+ var solo=game.players.length===1||!!net;
+ var mine=net&&net.role==='join'?[{input:net.input||(net.input={})}]:net?[game.players[0]]:game.players;
+ mine.forEach(function(p,i){
   var pad=pads[i],dir=pad.dir,maps=solo?[0,1]:[i];
   if(dir<0)maps.forEach(function(m){var h=held[m].filter(function(c){return keys[c];});if(h.length)dir=KEYMAP[m][h[h.length-1]];});
   var fk=(maps.indexOf(0)>=0&&keys.Space)||(maps.indexOf(1)>=0&&(keys.Enter||keys.NumpadEnter));
@@ -1804,12 +2013,15 @@ function readInput(){
   var fire=pad.fire||fk;
   if(save.settings.auto)fire=true;
   if(!save.settings.autofire&&!save.settings.auto){var now=!!fire;fire=now&&!pad.wasFire;pad.wasFire=now;}
-  p.input.dir=dir;p.input.fire=fire||!!pad.fireTap;p.input.special=!!(pad.special||sk||pad.specialTap);
+  p.input.dir=dir;p.input.fire=!!(fire||pad.fireTap);p.input.special=!!(pad.special||sk||pad.specialTap);p.input.tap=!!pad.fireTap;
   pad.fireTap=false;pad.specialTap=false;
  });
+ if(net&&net.role==='host'){var r=game.players[1].input;r.dir=net.remote.dir;r.fire=net.remote.fire||net.tap;r.special=net.remote.special;net.tap=false;}
 }
 addEventListener('keydown',function(e){
+ if(e.target&&e.target.tagName==='INPUT')return;
  if(screen!=='game'||!game)return;
+ if(net&&!$('overlay').hidden&&$('overlay').className!=='net')return;
  if(e.code==='KeyP'||e.code==='Escape'){if(paused)resume();else if($('overlay').hidden)pauseMenu();e.preventDefault();return;}
  if(!$('overlay').hidden)return;
  if(/^(Arrow|Space|Enter|NumpadEnter|Key[WASDE]|ShiftRight)/.test(e.code)){e.preventDefault();
@@ -1817,14 +2029,14 @@ addEventListener('keydown',function(e){
    if(e.code==='Space')pads[0].fireTap=true;if(e.code==='Enter')pads[game.players.length>1?1:0].fireTap=true;}}
 });
 addEventListener('keyup',function(e){delete keys[e.code];});
-function autoPause(){if(screen==='game'&&game&&!paused&&$('overlay').hidden)pauseMenu();else if(screen==='game'&&game&&$('overlay').className==='intro'&&!$('overlay').hidden)pauseMenu();releaseAll();S.suspend();}
-document.addEventListener('visibilitychange',function(){if(document.hidden)autoPause();else S.init();});
+function autoPause(){if(net){releaseAll();return;}if(screen==='game'&&game&&!paused&&$('overlay').hidden)pauseMenu();else if(screen==='game'&&game&&$('overlay').className==='intro'&&!$('overlay').hidden)pauseMenu();releaseAll();S.suspend();}
+document.addEventListener('visibilitychange',function(){if(document.hidden)autoPause();else{S.init();if(net)net.link.wake();}});
 addEventListener('blur',function(){releaseAll();});
 document.addEventListener('contextmenu',function(e){e.preventDefault();});
 /* ---------- layout: controls get their own space and never cover the field ---------- */
 function layout(){
  var app=$('game');if(app.hidden)return;
- var coop=game&&game.players.length>1,st=save.settings;
+ var coop=game&&game.players.length>1&&!net,st=save.settings;
  var W=app.clientWidth,H=app.clientHeight,land=W>H*1.05;
  app.className=(land?'land':'port')+(coop?' coop':'')+(st.swap?' swap':'')+(st.stick==='joystick'?' joy':'');
  var pad,size;
@@ -1852,18 +2064,20 @@ function hud(){
  var g=game,enemies=g.queue.length+g.tanks.filter(function(t){return t.team==='e';}).length;
  var t=g.mode==='endless'?g.time:g.timeLeft,time=Math.floor(t/60)+':'+('0'+Math.floor(t%60)).slice(-2);
  var lives=g.players.map(function(p,i){return (g.players.length>1?'P'+(i+1)+' ':'')+p.lives+' ▲'+p.stars;}).join('  ');
- var stage=g.mode==='endless'?'W'+g.wave:g.mode==='rush'?run.boss+'/10':stageLabel(g.stage);
+ var stage=g.mode==='endless'?'W'+g.wave+(g.boss?' BOSS':''):g.mode==='rush'?run.boss+'/10':stageLabel(g.stage);
  var lasers=g.players.map(function(p){return p.lasers;});
  var key=[stage,lives,enemies,g.score,time,lasers].join('|');if(key===hudCache)return;hudCache=key;
  $('h-stage').textContent=stage;$('h-lives').textContent=lives;$('h-enemy').textContent=enemies;$('h-score').textContent=g.score;$('h-time').textContent=time;
  $('h-time').classList.toggle('low',g.mode!=='endless'&&g.timeLeft<20);
- $('l0').textContent=lasers[0];if(lasers.length>1)$('l1').textContent=lasers[1];
+ $('l0').textContent=lasers[net&&net.role==='join'?1:0];if(lasers.length>1)$('l1').textContent=lasers[1];
 }
 /* ---------- loop ---------- */
 function frame(ts){
  requestAnimationFrame(frame);
  var dt=Math.min(.1,(ts-last)/1000||0);last=ts;
+ if(net&&screen!=='game'&&screen!=='lobby')return;
  if(screen!=='game'||!game)return;
+ if(net){netFrame(dt);if(game&&net){hud();renderer.draw(game);}return;}
  var running=!paused&&$('overlay').hidden;
  if(running){
   acc+=dt;
@@ -1883,8 +2097,10 @@ function init(){
  $('pause').addEventListener('click',function(){if(!paused&&($('overlay').hidden||$('overlay').className==='intro'))pauseMenu();});
  addEventListener('pointerdown',function(){S.init();},{passive:true});
  mainMenu();requestAnimationFrame(frame);money.init();
+ var room=/[?&]room=([A-Za-z0-9]{4})(?![A-Za-z0-9])/.exec(location.search);
+ if(room){try{history.replaceState(null,'',location.pathname);}catch(e){}joinRoom(room[1].toUpperCase());}
 }
-G.App={init:init,save:save,state:function(){return {game:game,paused:paused,screen:screen,run:run,pads:pads};}};
+G.App={init:init,net:function(){return net;},save:save,state:function(){return {game:game,paused:paused,screen:screen,run:run,pads:pads};}};
 })(window);
 </script>
 <script>App.init();if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');</script>
